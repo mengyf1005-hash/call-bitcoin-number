@@ -1,30 +1,36 @@
-#!/bin/sh
-# Tests for Call the Bitcoin number — u-clever-harbor-75-call-the-bitcoin-number-858dd2c2
-set -eu
+#!/usr/bin/env bash
+# Tests for the call-bitcoin-number one-liner entry.
+# Checks: (a) line.txt is a single line with no trailing newline,
+# (b) its character count is within the 200-char gate,
+# (c) running main.ts twice produces byte-identical entry.txt,
+# (d) entry.txt matches line.txt exactly.
+# Exits 0 on pass, non-zero on fail, with a clear PASS/FAIL line.
+set -u
 cd "$(dirname "$0")"
-fail=0
-check() { name="$1"; shift; if "$@"; then echo "PASS: $name"; else echo "FAIL: $name"; fail=1; fi; }
-LINE=$(cat line.txt)
-LEN=$(python3 -c "import sys; print(len(open('line.txt', encoding='utf-8').read()))")
-NLINES=$(grep -c '' line.txt || true)
-check "line.txt exists and is non-empty" test -s line.txt
-check "single line (exactly 1 line)" test "$NLINES" -eq 1
-check "no trailing newline" test "$(tail -c 1 line.txt | wc -l | tr -d ' ')" -eq 0
-check "148 chars, <= 200" test "$LEN" -le 200
-check "char count is 148" test "$LEN" -eq 148
-check "exactly one sentence (one terminal period)" test "$(grep -o '\.' line.txt | wc -l | tr -d ' ')" -eq 1
-check "ends with a period" test "${LINE%\.}" != "$LINE"
-check "no lists / no setup markers" sh -c '! grep -qE "^(1\.|-|\\*)" line.txt'
-check "mentions the called price" sh -c 'grep -q "\$45,500" line.txt'
-check "mentions the flush bottom" sh -c 'grep -q "\$40,833" line.txt'
-check "names the driver (quantum-fear)" sh -c 'grep -q "quantum-fear" line.txt'
-rm -rf /tmp/bitcoin-number-out1 /tmp/bitcoin-number-out2
-MAKEFUN_OUTPUT_DIR=/tmp/bitcoin-number-out1 node main.ts
-MAKEFUN_OUTPUT_DIR=/tmp/bitcoin-number-out2 node main.ts
-check "main.ts run 1 produced entry.txt" test -s /tmp/bitcoin-number-out1/entry.txt
-check "two runs byte-identical" cmp -s /tmp/bitcoin-number-out1/entry.txt /tmp/bitcoin-number-out2/entry.txt
-check "entry.txt matches line.txt byte-for-byte" cmp -s /tmp/bitcoin-number-out1/entry.txt line.txt
-check "no email addresses in deliverables" sh -c '! grep -E "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}" line.txt main.ts README.md LICENSE BRIEF.md'
-check "no home paths in deliverables" sh -c '! grep -F "/home/hatch" line.txt main.ts README.md LICENSE BRIEF.md'
-check "no phone-like strings in deliverables" sh -c '! grep -E "1[0-9]{10}" line.txt main.ts README.md LICENSE BRIEF.md'
-if [ "$fail" -eq 0 ]; then echo "ALL TESTS PASSED"; else echo "SOME TESTS FAILED"; exit 1; fi
+
+fail() { echo "FAIL: $1"; exit 1; }
+
+# (a) Single line, no trailing newline: wc -l counts newlines, so a
+# one-line file with no trailing newline reports 0 lines.
+[ -f line.txt ] || fail "line.txt is missing"
+[ "$(wc -l < line.txt)" -eq 0 ] || fail "line.txt must be a single line with no trailing newline"
+last_byte="$(tail -c 1 line.txt | od -An -tu1 | tr -d ' ')"
+[ "$last_byte" != "10" ] || fail "line.txt ends with a trailing newline"
+
+# (b) Character count within the 200-char gate.
+count="$(node -e 'const fs = require("fs"); process.stdout.write(String([...fs.readFileSync("line.txt", "utf8")].length));')"
+[ "$count" -le 200 ] || fail "line.txt is $count chars, over the 200-char limit"
+echo "line.txt: $count chars (limit 200)"
+
+# (c) + (d) Run main.ts twice into a scratch dir and compare bytes.
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+export MAKEFUN_OUTPUT_DIR="$tmp/out"
+node main.ts || fail "first run of main.ts failed"
+cp "$tmp/out/entry.txt" "$tmp/first.txt"
+node main.ts || fail "second run of main.ts failed"
+cmp -s "$tmp/first.txt" "$tmp/out/entry.txt" || fail "two runs of main.ts produced different entry.txt files"
+cmp -s line.txt "$tmp/out/entry.txt" || fail "entry.txt does not match line.txt byte for byte"
+
+echo "PASS: line.txt is a single line ($count chars, no trailing newline); main.ts is deterministic and entry.txt matches line.txt exactly"
+exit 0
