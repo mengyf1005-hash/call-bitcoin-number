@@ -1,13 +1,22 @@
-// Call the Bitcoin number — u-clever-harbor-75-call-the-bitcoin-number-858dd2c2
-// This program writes the entry line, exactly, to <output>/entry.txt.
-// No trailing newline: the file holds the line and nothing else, so its
-// character count is the line's character count (148).
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+// call-bitcoin-number — one-liner entry for make.fun
+// "Call the Bitcoin number" (u-clever-harbor-75-call-the-bitcoin-number-858dd2c2)
+//
+// Reads the entry line from line.txt (UTF-8) and writes it verbatim to
+// $MAKEFUN_OUTPUT_DIR/entry.txt (default /output/entry.txt).
+// Deterministic: no network, no randomness, no trailing newline added.
 
-const LINE =
-  "Bitcoin: $45,500 \u2014 the quantum-fear flush bottomed at $40,833 and liquidations are exhausted, so dip buyers reclaim $44,000 and push toward $45,500.";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const line = readFileSync(join(here, "line.txt"), "utf8");
 
 const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
-mkdirSync(outDir, { recursive: true });
-writeFileSync(join(outDir, "entry.txt"), LINE, "utf8");
+// MAKEFUN_OUTPUT_DIR is a directory, not a file: the entry always lands in
+// entry.txt inside it. A caller that passes a file path by mistake gets a
+// directory created there instead of a silently overwritten file.
+const outPath = join(outDir, "entry.txt");
+
+mkdirSync(dirname(outPath), { recursive: true });
+writeFileSync(outPath, line, "utf8");
